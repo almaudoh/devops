@@ -1,0 +1,57 @@
+name: Pytest
+
+on:
+  workflow_call:
+
+jobs:
+  build:
+    runs-on: ${{ vars.TASK_RUNNER }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Create .env file
+        run: |
+          cat << EOF > .env
+          ${{ secrets.ENV_VARS }}
+          EOF
+
+      # - name: Validate .env file
+      #   run: |
+      #     python - <<'PY'
+      #     from pathlib import Path
+      #     from dotenv import dotenv_values, load_dotenv
+
+      #     env_path = Path(".env")
+      #     assert env_path.exists() and env_path.stat().st_size > 0, ".env is missing or empty"
+      #     assert load_dotenv(dotenv_path=env_path), "load_dotenv did not load .env"
+      #     parsed = {k: v for k, v in dotenv_values(env_path).items() if k}
+      #     assert parsed, ".env did not parse any variables"
+      #     print(f".env parsed {len(parsed)} variables")
+      #     PY
+
+      - name: Install dependencies
+        run: |
+          python3 -m venv venv
+          source venv/bin/activate
+          python -m pip install --upgrade pip
+          pip install poetry
+          git config --global credential.helper '!echo "username=${{ github.actor }}"; echo "password=${{ secrets.PACKAGES_PAT }}";'
+          poetry install --no-root
+
+      - name: Test database initialization
+        env:
+          USE_SQLITE: true
+          SQLITE_DATABASE_URI: "sqlite:///./test.db"
+        run: |
+          touch test.db
+          source venv/bin/activate
+          python -m app.initial_data
+          rm test.db
+
+      - name: Run tests
+        run: |
+          source venv/bin/activate
+          mkdir -p ./tmp
+          bash ./tests-start.sh
